@@ -236,7 +236,18 @@ server.registerTool(
           `${CONFIG_DESC} The year may be omitted when the rest pins one build: mac-studio-m3ultra resolves to mac-studio-m3ultra-2025.`,
         ),
       family: z
-        .enum(["macbook-pro", "macbook-air", "mac-studio", "mac-mini", "mac-pro", "imac", "imac-pro"])
+        // macbook-pro-oled is the MacBook Pro with PROLED XDR Display: its own
+        // family since 1.8.3 (hosted API 1.9.0), not part of macbook-pro.
+        .enum([
+          "macbook-pro",
+          "macbook-pro-oled",
+          "macbook-air",
+          "mac-studio",
+          "mac-mini",
+          "mac-pro",
+          "imac",
+          "imac-pro",
+        ])
         .optional()
         .describe("Coarse browse by product family."),
       chip_tier: z.string().optional().describe("e.g. m3, m3pro, m4max, m3ultra"),
