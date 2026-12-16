@@ -153,7 +153,7 @@ server.registerTool(
   {
     title: "Look up an Apple serial number",
     description:
-      "Resolve a Mac, iPad or iPhone serial number to its exact model, including 2021+ randomized serials whose characters encode nothing (so no character-decoder can read them). status says what came back: resolved, unknown_serial (no such serial; check it), unsupported (a real device whose model cannot be identified yet), or retry (temporary; ask again later). device_type is Apple's device class (Mac laptops, Mac desktops, iPad, iPhone). Also returns the device's record on Macfax: any listing, verified report or sanitization record on file. For a Mac, also returns what that model is worth (the market block: sale estimate and asking band per configuration). Lookup is advisory and cannot verify condition, Activation Lock, or possession; a Macfax report can. Free, within daily allowances: anonymous callers get 5 new serials a day. A key takes an email, starts with 5 and gets 25 once the email is verified, within 200 distinct serials a day. Serials Macfax has already answered, pre-2021 serials and repeats within 24 hours do not count as new.",
+      "Resolve a Mac, iPad or iPhone serial number to its exact model, including 2021+ randomized serials whose characters encode nothing (so no character-decoder can read them). status says what came back: resolved, unknown_serial (no such serial; check it), unsupported (a real device whose model cannot be identified yet), or retry (temporary; ask again later). device_type is Apple's device class (Mac laptops, Mac desktops, iPad, iPhone). Also returns the device's record on Macfax: any listing, verified report or sanitization record on file. Also returns what the model is worth, for a Mac, iPad or iPhone Macfax has a value for (the market block: a sale estimate per configuration or storage size). Lookup is advisory and cannot verify condition, Activation Lock, or possession; a Macfax report can. Free, within daily allowances: anonymous callers get 5 new serials a day. A key takes an email, starts with 5 and gets 25 once the email is verified, within 200 distinct serials a day. Serials Macfax has already answered, pre-2021 serials and repeats within 24 hours do not count as new.",
     inputSchema: {
       serial: z
         .string()
@@ -198,15 +198,15 @@ server.registerTool(
 server.registerTool(
   "get_mac_market_value",
   {
-    title: "Get what a Mac model is worth",
+    title: "Get what a Mac, iPad or iPhone model is worth",
     description:
-      "What a used Mac is worth, from the name Apple gives the model, e.g. \"MacBook Pro (14-inch, 2021)\" or \"MacBook Air (13-inch, M4, 2025)\". Returns every Apple Silicon configuration the name can mean, each with its sale estimate (verified sales, or the asking band scaled by a measured clearance ratio; basis labeled) and its live asking band, plus an estimate across them: a single mid when the name pins one configuration, a low-to-high range when Apple's name leaves the chip open. Apple Silicon Macs only. Use the sale estimate as the price of the Mac; asking is seller guidance.",
+      "What a used Mac, iPad or iPhone is worth, from the name Apple gives the model, e.g. \"MacBook Pro (14-inch, 2021)\", \"MacBook Air (13-inch, M4, 2025)\" or \"iPhone 15 Pro\". For an Apple Silicon Mac, returns every configuration the name can mean, each with its sale estimate (verified sales, or the asking band scaled by a measured clearance ratio; basis labeled) and its live asking band. For an Intel Mac, an iPad, an iPhone or a MacBook Neo, returns a sale estimate from verified sales: one for an Intel model across everything it was sold as, and one per storage size for an iPad, an iPhone (unlocked sales) or a MacBook Neo. The estimate across them is a single mid when the name pins one configuration, and a low-to-high range when Apple's name leaves the chip or the storage size open. Use the sale estimate as the price of the device; asking is seller guidance.",
     inputSchema: {
       model: z
         .string()
         .max(120)
         .describe(
-          'The Mac\'s model name as Apple writes it, with a chip or a year: "MacBook Pro (14-inch, M3 Pro or M3 Max, Nov 2023)", "Mac mini (2023) with M2 Pro", "iMac (24-inch, M1, 2021)".',
+          'The model name as Apple writes it, a Mac with its chip or year: "MacBook Pro (14-inch, M3 Pro or M3 Max, Nov 2023)", "Mac mini (2023) with M2 Pro", "iMac (24-inch, M1, 2021)", "iPad (A16)", "iPhone 15 Pro".',
         ),
     },
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
