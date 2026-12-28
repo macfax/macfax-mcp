@@ -148,6 +148,11 @@ const server = new McpServer(
 const CONFIG_DESC =
   "Macfax config key: family[-screen]-chip-year, optionally -RAMgb-STORAGEgb. Examples: macbook-pro-14-m3pro-2023, mac-studio-m2ultra-2023-192gb-1024gb.";
 
+// Price stats take every id a market value answer lists, not the config key
+// alone, since 1.10.0 (hosted API 1.11.0). The listing and alert tools still
+// take the key only: the marketplace they search lists Apple Silicon Macs.
+const PRICE_STATS_CONFIG_DESC = `${CONFIG_DESC} Or the id of an Intel Mac, an iPad, an iPhone or a MacBook Neo, which is the config a market value answer lists for it: macbook-pro-16-intel-2019, ipad-air-5th-gen-64gb, iphone-15-pro-128gb, macbook-neo-2026-256gb.`;
+
 server.registerTool(
   "lookup_mac_serial",
   {
@@ -182,8 +187,8 @@ server.registerTool(
   {
     title: "Get used-Mac price statistics",
     description:
-      "What a used Mac configuration actually sells for AND what sellers are asking right now. The sold slice is the headline: verified-sale percentiles when the config has enough recent sales (sold.basis 'direct'; n and window ride along), else the asking band scaled by a measured clearance ratio (sold.basis 'calibrated', ratio disclosed). The asking band (median/p25/p75 with sample size), per-channel medians with net-to-seller after fees, launch MSRP retention and Apple trade-in floor ride along as seller guidance. Use the sold estimate as the price of the Mac; use asking to set a list price. The slices are separate and never blended — preserve the basis label when quoting.",
-    inputSchema: { config: z.string().describe(CONFIG_DESC) },
+      "What a used Mac configuration actually sells for AND what sellers are asking right now. The sold slice is the headline: verified-sale percentiles when the config has enough recent sales (sold.basis 'direct'; n and window ride along), else the asking band scaled by a measured clearance ratio (sold.basis 'calibrated', ratio disclosed). The asking band (median/p25/p75 with sample size), per-channel medians with net-to-seller after fees, launch MSRP retention and Apple trade-in floor ride along as seller guidance. Use the sold estimate as the price of the Mac; use asking to set a list price. The slices are separate and never blended — preserve the basis label when quoting. An Intel Mac, an iPad, an iPhone or a MacBook Neo is asked for by the id get_mac_market_value lists for it (configurations[].config) and answers in the same fields from verified sales: sold.basis 'direct' with the figures in sold.estimated_sale, and no asking band, channels, MSRP or trade-in.",
+    inputSchema: { config: z.string().describe(PRICE_STATS_CONFIG_DESC) },
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   },
   async ({ config }) => {
