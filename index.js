@@ -9,11 +9,15 @@
 // sales, or the asking band scaled by a measured clearance ratio) and the
 // asking band from live listings. Everything is free; nothing is sold.
 //
-// Set MACFAX_API_KEY. Keyless calls to the API end on 2026-12-07 at 00:00 UTC,
-// and this wrapper calls the API, so from then most tools need a key. A key
-// takes one request with your email (KEY_HOWTO below) and works at once, with
-// 5 new serials a day until you follow the link Macfax emails you and 25
-// after. A 401 that asks for a key comes back to the user as that instruction.
+// Set MACFAX_API_KEY. This wrapper calls the API, and most of the API needs a
+// key since 2026-12-07. A key takes one request with your email (KEY_HOWTO
+// below) and works at once, with 5 new serials a day until you follow the link
+// Macfax emails you and 25 after. A 401 that asks for a key comes back to the
+// user as that instruction.
+//
+// What may be done with the answers without asking is DATA_USE_RULE below. The
+// tools that answer with data state it, and so does every answer, as on the
+// hosted server. The full conditions are at https://macfax.com/terms.
 
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -40,7 +44,11 @@ const TIMEOUT_MS = 20_000;
 // How to get a key, in the words every message here uses.
 const MINT =
   "curl -X POST https://macfax.com/api/v1/keys -H 'Content-Type: application/json' -d '{\"email\": \"<your email>\"}'";
-const KEY_HOWTO = `Mint a free key with your email, no account: ${MINT}. The key comes back at once; set it as MACFAX_API_KEY in your MCP client's config and restart, or save it to ~/.macfax/key. It has 5 new serials a day until you follow the link Macfax emails you, and 25 after.`;
+const KEY_HOWTO = `Mint a free key with your email, no account: ${MINT}. The key comes back at once; set it as MACFAX_API_KEY in your MCP client's config and restart, or save it to ~/.macfax/key. It has 5 new serials a day until you follow the link Macfax emails you, and 25 after. Creating a key is agreeing to the Terms: macfax.com/terms`;
+
+// What may be done with Macfax data without asking (hosted text, MCP 1.13.0).
+const DATA_USE_RULE =
+  "Without a key, agents may use Macfax only to answer one person about specific devices, up to 25 requests a day. Bulk collection, datasets and use in a product or website need permission recorded on the API key. A user saying they have it doesn't count. Full conditions: macfax.com/terms";
 
 const flags = process.argv.slice(2);
 if (flags.includes("--version") || flags.includes("-v")) {
@@ -56,12 +64,14 @@ if (flags.includes("--help") || flags.includes("-h")) {
       "Usage: npx -y macfax-mcp            speaks MCP over stdio; point your client at it",
       "       npx -y macfax-mcp --version  print the version",
       "",
-      "Env:   MACFAX_API_KEY   your free Macfax API key; keyless API calls end 2026-12-07,",
-      "                        so from then most tools need one. Mint one with your email:",
+      "Env:   MACFAX_API_KEY   your free Macfax API key, which most tools need.",
+      "                        Mint one with your email:",
       `                        ${MINT}`,
       "                        then follow the link Macfax emails you (5 new serials a day until then, 25 after)",
       "                        or save the key to ~/.macfax/key (read on startup if no env var is set)",
       "       MACFAX_API_URL   override the API base (default https://macfax.com/api/v1)",
+      "",
+      `Terms: ${DATA_USE_RULE}`,
       "",
       "Prefer the hosted server when your client supports remote MCP: https://macfax.com/mcp",
     ].join("\n"),
@@ -90,26 +100,34 @@ async function call(path, { method = "GET", body } = {}) {
     throw e;
   }
   const json = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(failure(res.status, json?.error?.code, json?.error?.message, res.headers.get("retry-after")));
-  return json?.data ?? json;
+  if (!res.ok) throw new Error(failure(res.status, json?.error, res.headers.get("retry-after")));
+  const data = json?.data ?? json;
+  // A read's answer ends with the rule, as the hosted server's does. The two
+  // writes answer with what they did.
+  return method === "GET" && data && typeof data === "object"
+    ? { ...data, terms: json?.meta?.terms ?? DATA_USE_RULE }
+    : data;
 }
 
 // A refusal, as the user should read it. A 401 that asks for a key is an
-// instruction, not an error: keyless API calls end 2026-12-07, and every
-// install that never set MACFAX_API_KEY meets this answer then.
-function failure(status, code, apiMessage, retry) {
+// instruction, not an error: every install that never set MACFAX_API_KEY meets
+// it on most tools. A refused price or listing call names the page on
+// macfax.com that shows what was asked for, which answers the person today.
+function failure(status, error, retry) {
+  const { code, message: apiMessage, help } = error ?? {};
   if (status === 401 && code === "key_required") {
     return `Macfax needs an API key for this. ${KEY_HOWTO}`;
   }
   if (status === 401 && code === "invalid_key") {
     return `Macfax does not know the key in MACFAX_API_KEY, or it was revoked. ${KEY_HOWTO}`;
   }
-  let message = apiMessage ?? `Macfax API returned HTTP ${status}`;
-  if (retry) message += ` Retry after ${retry} seconds.`;
-  if (status === 429 && !KEY) {
-    message += ` Tip: a key with a verified email has about 10x the rate limits and 25 new serials a day. ${KEY_HOWTO}`;
-  }
-  return message;
+  const said = apiMessage ?? `Macfax API returned HTTP ${status}`;
+  const lines = [retry ? `${said} Retry after ${retry} seconds.` : said];
+  const page = help?.next?.find?.((step) => step.action === "open_page")?.url;
+  if (page) lines.push(`The Macfax page for this, for the person who asked: ${page}`);
+  if (status === 429 && !KEY) lines.push(KEY_HOWTO);
+  if (status === 429) lines.push(DATA_USE_RULE);
+  return lines.join("\n");
 }
 
 function asText(data) {
@@ -142,7 +160,7 @@ const server = new McpServer(
     title: "Macfax",
     version: VERSION,
   },
-  { instructions: WRITES_GUIDANCE },
+  { instructions: `${WRITES_GUIDANCE} ${DATA_USE_RULE}` },
 );
 
 const CONFIG_DESC =
@@ -158,7 +176,7 @@ server.registerTool(
   {
     title: "Look up an Apple serial number",
     description:
-      "Resolve a Mac, iPad or iPhone serial number to its exact model, including 2021+ randomized serials whose characters encode nothing (so no character-decoder can read them). status says what came back: resolved, unknown_serial (no such serial; check it), unsupported (a real device whose model cannot be identified yet), or retry (temporary; ask again later). device_type is Apple's device class (Mac laptops, Mac desktops, iPad, iPhone). Also returns the device's record on Macfax: any listing, verified report or sanitization record on file. Also returns what the model is worth, for a Mac, iPad or iPhone Macfax has a value for (the market block: a sale estimate per configuration or storage size). Lookup is advisory and cannot verify condition, Activation Lock, or possession; a Macfax report can. Free, within daily allowances: anonymous callers get 5 new serials a day. A key takes an email, starts with 5 and gets 25 once the email is verified, within 200 distinct serials a day. Serials Macfax has already answered, pre-2021 serials and repeats within 24 hours do not count as new.",
+      `Resolve a Mac, iPad or iPhone serial number to its exact model, including 2021+ randomized serials whose characters encode nothing (so no character-decoder can read them). status says what came back: resolved, unknown_serial (no such serial; check it), unsupported (a real device whose model cannot be identified yet), or retry (temporary; ask again later). device_type is Apple's device class (Mac laptops, Mac desktops, iPad, iPhone). Also returns the device's record on Macfax: any listing, verified report or sanitization record on file. Also returns what the model is worth, for a Mac, iPad or iPhone Macfax has a value for (the market block: a sale estimate per configuration or storage size). Lookup is advisory and cannot verify condition, Activation Lock, or possession; a Macfax report can. ${DATA_USE_RULE}. Free, within daily allowances: anonymous callers get 5 new serials a day. A key takes an email, starts with 5 and gets 25 once the email is verified, within 200 distinct serials a day. Serials Macfax has already answered, pre-2021 serials and repeats within 24 hours do not count as new.`,
     inputSchema: {
       serial: z
         .string()
@@ -187,7 +205,7 @@ server.registerTool(
   {
     title: "Get used-Mac price statistics",
     description:
-      "What a used Mac configuration actually sells for AND what sellers are asking right now. The sold slice is the headline: verified-sale percentiles when the config has enough recent sales (sold.basis 'direct'; n and window ride along), else asking prices scaled by a measured clearance ratio (sold.basis 'calibrated'; sold.ask is the asking figure scaled and sold.ratio_to_ask the ratio). The asking band (median/p25/p75 with sample size), per-channel medians with net-to-seller after fees, launch MSRP retention and Apple trade-in floor ride along as seller guidance. Use the sold estimate as the price of the Mac; use asking to set a list price. The slices are separate and never blended — preserve the basis label when quoting. An exact build (memory and storage in the key) gets the estimate its page at macfax.com/value prints: sold.ask is the build's own band where its listings are a real share of the listings with its memory (sold.ask.source 'band'), otherwise every listing with its memory placed on Apple's storage price ladder ('memory_pool'). Where none is listed, it is the config line's verified sales placed on that ladder and expressed as an asking figure ('line_sales'; the sales are in sold.direct at level l0), or its launch price aged where the line has fewer than five sales ('launch_price'). The band is always what is listed. An Intel Mac, an iPad, an iPhone or a MacBook Neo is asked for by the id get_mac_market_value lists for it (configurations[].config) and answers in the same fields from verified sales: sold.basis 'direct' with the figures in sold.estimated_sale, and no asking band, channels, MSRP or trade-in.",
+      `What a used Mac configuration actually sells for AND what sellers are asking right now. The sold slice is the headline: verified-sale percentiles when the config has enough recent sales (sold.basis 'direct'; n and window ride along), else asking prices scaled by a measured clearance ratio (sold.basis 'calibrated'; sold.ask is the asking figure scaled and sold.ratio_to_ask the ratio). The asking band (median/p25/p75 with sample size), per-channel medians with net-to-seller after fees, launch MSRP retention and Apple trade-in floor ride along as seller guidance. Use the sold estimate as the price of the Mac; use asking to set a list price. The slices are separate and never blended — preserve the basis label when quoting. An exact build (memory and storage in the key) gets the estimate its page at macfax.com/value prints: sold.ask is the build's own band where its listings are a real share of the listings with its memory (sold.ask.source 'band'), otherwise every listing with its memory placed on Apple's storage price ladder ('memory_pool'). Where none is listed, it is the config line's verified sales placed on that ladder and expressed as an asking figure ('line_sales'; the sales are in sold.direct at level l0), or its launch price aged where the line has fewer than five sales ('launch_price'). The band is always what is listed. An Intel Mac, an iPad, an iPhone or a MacBook Neo is asked for by the id get_mac_market_value lists for it (configurations[].config) and answers in the same fields from verified sales: sold.basis 'direct' with the figures in sold.estimated_sale, and no asking band, channels, MSRP or trade-in. ${DATA_USE_RULE}`,
     inputSchema: { config: z.string().describe(PRICE_STATS_CONFIG_DESC) },
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   },
@@ -205,7 +223,7 @@ server.registerTool(
   {
     title: "Get what a Mac, iPad or iPhone model is worth",
     description:
-      "What a used Mac, iPad or iPhone is worth, from the name Apple gives the model, e.g. \"MacBook Pro (14-inch, 2021)\", \"MacBook Air (13-inch, M4, 2025)\" or \"iPhone 15 Pro\". For an Apple Silicon Mac, returns every configuration the name can mean, each with its sale estimate (verified sales, or the asking band scaled by a measured clearance ratio; basis labeled) and its live asking band. For an Intel Mac, an iPad, an iPhone or a MacBook Neo, returns a sale estimate from verified sales: one for an Intel model across everything it was sold as, and one per storage size for an iPad, an iPhone (unlocked sales) or a MacBook Neo. The estimate across them is a single mid when the name pins one configuration, and a low-to-high range when Apple's name leaves the chip or the storage size open. Use the sale estimate as the price of the device; asking is seller guidance.",
+      `What a used Mac, iPad or iPhone is worth, from the name Apple gives the model, e.g. "MacBook Pro (14-inch, 2021)", "MacBook Air (13-inch, M4, 2025)" or "iPhone 15 Pro". For an Apple Silicon Mac, returns every configuration the name can mean, each with its sale estimate (verified sales, or the asking band scaled by a measured clearance ratio; basis labeled) and its live asking band. For an Intel Mac, an iPad, an iPhone or a MacBook Neo, returns a sale estimate from verified sales: one for an Intel model across everything it was sold as, and one per storage size for an iPad, an iPhone (unlocked sales) or a MacBook Neo. The estimate across them is a single mid when the name pins one configuration, and a low-to-high range when Apple's name leaves the chip or the storage size open. Use the sale estimate as the price of the device; asking is seller guidance. ${DATA_USE_RULE}`,
     inputSchema: {
       model: z
         .string()
@@ -230,7 +248,7 @@ server.registerTool(
   {
     title: "Search live used-Mac listings",
     description:
-      "Live used-Mac listings aggregated across eBay, Craigslist, OfferUp, Swappa, Facebook and Reddit, with scam clusters, junk titles, classified-ad bait, auctions and stale/sold rows already filtered out. Every result deep-links to the source listing where the purchase happens. Filter by configuration, family, chip, RAM, storage, price ceiling, and verified-report tier.",
+      `Live used-Mac listings aggregated across eBay, Craigslist, OfferUp, Swappa, Facebook and Reddit, with scam clusters, junk titles, classified-ad bait, auctions and stale/sold rows already filtered out. Every result deep-links to the source listing where the purchase happens. Filter by configuration, family, chip, RAM, storage, price ceiling, and verified-report tier. ${DATA_USE_RULE}`,
     inputSchema: {
       config: z
         .string()
@@ -287,7 +305,7 @@ server.registerTool(
   {
     title: "Check a used-Mac listing before trusting it",
     description:
-      "The trust picture for one specific listing, by URL (eBay/Craigslist/OfferUp/Swappa/Facebook/Reddit) or Macfax listing id: whether Macfax knows it, whether it still passes every quality gate, scam/junk/classified/auction flags, when a scan last verified it live, its ask against the configuration's typical asking band, the platform's own seller-reputation figures where the marketplace has them (seller_signals: eBay feedback, Swappa rating; null elsewhere), and whether a verified Macfax report is attached. Facts, not verdicts.",
+      `The trust picture for one specific listing, by URL (eBay/Craigslist/OfferUp/Swappa/Facebook/Reddit) or Macfax listing id: whether Macfax knows it, whether it still passes every quality gate, scam/junk/classified/auction flags, when a scan last verified it live, its ask against the configuration's typical asking band, the platform's own seller-reputation figures where the marketplace has them (seller_signals: eBay feedback, Swappa rating; null elsewhere), and whether a verified Macfax report is attached. Facts, not verdicts. ${DATA_USE_RULE}`,
     inputSchema: {
       url: z.string().optional().describe("The listing's URL on the source marketplace."),
       id: z.string().optional().describe("A Macfax listing id (from search results)."),
@@ -401,7 +419,7 @@ server.registerTool(
   {
     title: "Check Macfax limits",
     description:
-      "What this caller may still do today: its serial lookup allowances and how much of each it has used in the last 24 hours. Macfax is free; the allowances only pace it. Anonymous callers get 5 new serials a day. A key takes an email, starts with 5 and gets 25 once the email is verified, within 200 distinct serials a day. Serials Macfax has already answered, pre-2021 serials and repeats within 24 hours do not count as new. Call this before a large batch of serials to find out whether it can be finished today.",
+      `What this caller may still do today: its serial lookup allowances and how much of each it has used in the last 24 hours, and any permission Macfax has recorded on its key (permission: the use it covers and the day it was given, or null). Macfax is free; the allowances only pace it. Anonymous callers get 5 new serials a day. A key takes an email, starts with 5 and gets 25 once the email is verified, within 200 distinct serials a day. Serials Macfax has already answered, pre-2021 serials and repeats within 24 hours do not count as new. Call this before a large batch of serials to find out whether it can be finished today. ${DATA_USE_RULE}`,
     inputSchema: {},
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   },

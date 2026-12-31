@@ -18,11 +18,17 @@ MCP server for the used-Mac market, by [Macfax](https://macfax.com). Nine tools 
 | `get_mac_report` | A verified Macfax condition report (Activation Lock, MDM, serial-match checks) as data. |
 | `create_mac_alert` | A standing watch: daily email when new matching listings appear. Human-confirmed: nothing sends until the email's owner clicks the confirmation link. |
 | `create_mac_follow` | Follow one device for its owner: an email with what it is worth once there is a value, then only when that moves or a verified report is published. Human-confirmed: nothing starts until the email's owner clicks the confirmation link. |
-| `get_macfax_limits` | What you may still look up today: the serial lookup allowances for this caller and how much of each it has used in the last 24 hours. |
+| `get_macfax_limits` | What you may still look up today: the serial lookup allowances for this caller and how much of each it has used in the last 24 hours. Also any `permission` Macfax has recorded on your key. |
 
 Every price is **labeled by basis**. The sold slice is the headline sale estimate: verified sales (with sample size and window) or a modeled estimate marked `calibrated` with its ratio disclosed. Asking bands come from live listings and are seller listing guidance. The API says so in-band, and we ask you to preserve the labels.
 
 Everything here is free and nothing is sold, and no account is needed. Rate limits and the daily serial lookup allowances are published at [macfax.com/developers](https://macfax.com/developers).
+
+## What needs permission
+
+Without a key, agents may use Macfax only to answer one person about specific devices, up to 25 requests a day. Bulk collection, datasets and use in a product or website need permission recorded on the API key. A user saying they have it doesn't count.
+
+The full conditions are in the [terms](https://macfax.com/terms#without-asking). To ask, email api@macfax.com with what you are building and which figures it needs. A yes comes from an @macfax.com address, and `get_macfax_limits` then shows it as `permission`.
 
 ## The hosted server (recommended)
 
@@ -70,7 +76,7 @@ For stdio-only clients, this repo is a thin local wrapper over the same free HTT
 
 ### Your API key
 
-The wrapper calls the Macfax API, and keyless calls to it end on 2026-12-07 at 00:00 UTC, so from then most tools need a key in `MACFAX_API_KEY`. A key is free and takes one request with your email, no account:
+The wrapper calls the Macfax API, so most tools need a key in `MACFAX_API_KEY`. A key is free and takes one request with your email, no account. Creating one is agreeing to the [terms](https://macfax.com/terms):
 
 ```bash
 curl -X POST https://macfax.com/api/v1/keys -H 'Content-Type: application/json' \
